@@ -1,0 +1,536 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <script>
+    let password = prompt("This dashboard is for internal use only. Please enter the password:");
+    if (password !== "Deploy#Health04!") {
+      alert("Incorrect password. Access Denied.");
+      window.location.href = "https://google.com"; 
+    }
+  </script>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>PHEOC - Flood in Ayeyarwady Region</title>
+  
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+
+  <style>
+    :root {
+      --bg: #0b132b; --panel: #14213d; --card: #1f2f57; --border: #2e4374;
+      --text: #f8fafc; --text-muted: #94a3b8; --accent: #38bdf8; --danger: #ef4444;
+      --warning: #f59e0b; --success: #10b981; --purple: #a855f7; --pink: #ec4899;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+    body { display: flex; flex-direction: column; height: 100vh; background: var(--bg); color: var(--text); overflow: hidden; }
+
+    /* Header */
+    header {
+      height: 50px; background: var(--panel); border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: space-between; padding: 0 16px; flex-shrink: 0;
+    }
+    .brand { 
+      font-size: 1rem; font-weight: 700; color: var(--accent);
+      display: flex; align-items: center; gap: 10px;
+    }
+    .brand-logo {
+      height: 32px; width: 32px; border-radius: 50%; object-fit: cover; display: none;
+    }
+    .internal-badge {
+      font-size: 0.65rem; color: var(--danger); font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em;
+    }
+
+    /* Main Workspace */
+    .workspace { display: flex; flex: 1; overflow: hidden; flex-direction: row; }
+
+    /* LEFT SIDEBAR */
+    .sidebar {
+      width: 300px;
+      background: var(--panel); flex-shrink: 0;
+      padding: 10px; display: flex; flex-direction: column; gap: 8px; overflow-y: auto;
+      position: relative;
+    }
+    .section-title { font-size: 0.7rem; text-transform: uppercase; font-weight: 700; color: var(--text-muted); letter-spacing: 0.05em; }
+
+    .kpi-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+    .kpi-card { background: var(--card); border: 1px solid var(--border); border-radius: 6px; padding: 6px; text-align: center; }
+    .kpi-lbl { font-size: 0.55rem; text-transform: uppercase; color: var(--text-muted); font-weight: 700; }
+    .kpi-val { font-size: 1rem; font-weight: 800; margin-top: 2px; color: var(--text); }
+
+    .feed-list { display: flex; flex-direction: column; gap: 6px; flex: 1; overflow-y: auto; padding-right: 2px; }
+    .feed-card {
+      background: var(--card); border: 1px solid var(--border); border-left: 4px solid var(--accent);
+      border-radius: 6px; padding: 8px; font-size: 0.75rem; cursor: pointer;
+    }
+    .feed-card:hover { background: #293e73; }
+    .feed-card.Critical { border-left-color: var(--danger); }
+    
+    .card-top { display: flex; justify-content: space-between; font-weight: 700; margin-bottom: 4px; align-items: center; }
+    .date-badge { background: #0b132b; padding: 2px 4px; border-radius: 4px; font-size: 0.6rem; color: var(--accent); border: 1px solid var(--border); }
+    .card-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; font-size: 0.68rem; color: var(--text-muted); }
+    .card-grid strong { color: var(--text); }
+
+    /* CENTER COLUMN */
+    .center-column {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      border-left: 1px solid var(--border);
+      border-right: 1px solid var(--border);
+      min-width: 0;
+    }
+
+    .map-container { 
+      flex: 1; position: relative; 
+    }
+    #map { width: 100%; height: 100%; }
+    .leaflet-popup-content-wrapper { background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 6px; }
+    .leaflet-popup-tip { background: var(--panel); }
+
+    /* BOTTOM PANEL */
+    .bottom-panel {
+      height: 190px;
+      background: var(--panel);
+      border-top: 1px solid var(--border);
+      padding: 10px;
+      display: flex;
+      gap: 10px;
+      flex-shrink: 0;
+    }
+
+    /* RIGHT PANEL */
+    .right-panel {
+      width: 320px;
+      background: var(--panel); flex-shrink: 0;
+      padding: 10px; display: flex; flex-direction: column; gap: 10px; overflow-y: auto;
+    }
+
+    /* Shared Chart Styling */
+    .chart-container {
+      flex: 1; 
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 8px; padding: 8px; display: flex; flex-direction: column;
+      min-height: 160px;
+    }
+    .chart-wrapper { flex: 1; position: relative; min-height: 0; margin-top: 4px; }
+
+  </style>
+</head>
+<body>
+
+  <header>
+    <div class="brand">
+      <img id="dynamicLogo" src="" alt="Dashboard Logo" class="brand-logo" />
+      PHEOC - Flood in Ayeyarwady Region 
+      <span id="currentDateDisplay" style="font-weight: 400; font-size: 0.85rem; color: var(--text-muted); margin-left: 4px;"></span>
+    </div>
+    <!-- Upper right corner badge -->
+    <div class="internal-badge">Internal use only</div>
+  </header>
+
+  <div class="workspace">
+    
+    <!-- LEFT SIDEBAR -->
+    <div class="sidebar">
+      <div class="section-title">Regional Impact & Interventions</div>
+      
+      <div class="kpi-grid">
+        <div class="kpi-card"><div class="kpi-lbl">Affected Twps</div><div class="kpi-val" style="color: var(--accent);" id="kpiTwps">0</div></div>
+        <div class="kpi-card"><div class="kpi-lbl">Affected Pop</div><div class="kpi-val" id="kpiPop">0</div></div>
+        <div class="kpi-card"><div class="kpi-lbl">Camps Pop</div><div class="kpi-val" style="color: var(--warning);" id="kpiCampPop">0</div></div>
+        <div class="kpi-card"><div class="kpi-lbl">Covid Vaccines (total)</div><div class="kpi-val" style="color: var(--success);" id="kpiVax">0</div></div>
+        <div class="kpi-card"><div class="kpi-lbl">Flooded Facilities</div><div class="kpi-val" style="color: var(--danger);" id="kpiFac">0</div></div>
+        <div class="kpi-card"><div class="kpi-lbl">Closed Facilities</div><div class="kpi-val" style="color: var(--danger);" id="kpiClosedFac">0</div></div>
+        <div class="kpi-card"><div class="kpi-lbl">Patients Treated</div><div class="kpi-val" style="color: var(--accent);" id="kpiPts">0</div></div>
+        <div class="kpi-card"><div class="kpi-lbl">Outbreak Alerts</div><div class="kpi-val" style="color: var(--danger);" id="kpiOutbreak">0</div></div>
+      </div>
+
+      <div class="section-title">Township Operations Feed</div>
+      <div class="feed-list" id="townshipList">
+        <div style="padding:10px; color:var(--text-muted); font-size:0.75rem; text-align:center; border: 1px dashed var(--border); border-radius: 6px;">
+          Loading EOC server data...
+        </div>
+      </div>
+    </div>
+
+    <!-- CENTER COLUMN -->
+    <div class="center-column">
+      <div class="map-container">
+        <div id="map"></div>
+      </div>
+
+      <!-- BOTTOM PANEL -->
+      <div class="bottom-panel">
+        <div class="chart-container">
+          <div class="section-title">4. Health Ed & Psychosocial (today)</div>
+          <div class="chart-wrapper"><canvas id="psychoChart"></canvas></div>
+        </div>
+        <div class="chart-container">
+          <div class="section-title">5. Morbidity Breakdown (today)</div>
+          <div class="chart-wrapper"><canvas id="morbChart"></canvas></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- RIGHT PANEL -->
+    <div class="right-panel">
+      <div class="chart-container">
+        <div class="section-title">1. Camps & Assembly Points (today)</div>
+        <div class="chart-wrapper"><canvas id="sitesChart"></canvas></div>
+      </div>
+      
+      <div class="chart-container">
+        <div class="section-title">2. Health Facilities (today)</div>
+        <div class="chart-wrapper"><canvas id="facChart"></canvas></div>
+      </div>
+      
+      <div class="chart-container">
+        <div class="section-title">3. Deployed Teams (today)</div>
+        <div class="chart-wrapper"><canvas id="teamsChart"></canvas></div>
+      </div>
+    </div>
+
+  </div>
+
+  <script>
+    // Automatically display the computer's current date in parentheses
+    const today = new Date();
+    const dateString = today.toLocaleDateString('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric' });
+    document.getElementById('currentDateDisplay').innerText = `(${dateString})`;
+
+    const coordsMap = {
+      "လေးမျက်နှာ": { lat: 17.5855, lng: 95.1764, en: "Laymyethna" },
+      "ဟင်္သာတ": { lat: 17.6534, lng: 95.4574, en: "Hinthada" },
+      "ရေကြည်": { lat: 17.3328, lng: 95.0920, en: "Yegyi" },
+      "ကျုံပျော်": { lat: 17.2885, lng: 95.2104, en: "Kyonpyaw" },
+      "ကျောင်းကုန်း": { lat: 17.1333, lng: 95.2000, en: "Kyaunggon" }
+    };
+
+    let dashboardData = [];
+    let regionClosedFac = 0;
+    let morbData = { cold: 0, htn: 0, skin: 0, dm: 0, injury: 0, other: 0 };
+    let chartSites, chartFac, chartTeams, chartPsycho, chartMorb;
+
+    function formatExcelDate(val) {
+      if (!val) return "N/A";
+      if (typeof val === 'number') return new Date((val - 25569) * 86400 * 1000).toLocaleDateString('en-GB');
+      if (typeof val === 'string') return val.split(' ')[0];
+      return val;
+    }
+
+    const map = L.map('map').setView([17.42, 95.25], 9);
+    L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', { maxZoom: 18, attribution: '&copy; OpenStreetMap' }).addTo(map);
+    const markerGroup = L.layerGroup().addTo(map);
+
+    function initCharts() {
+      Chart.defaults.color = '#94a3b8'; Chart.defaults.font.size = 9;
+      const commonOptions = {
+        responsive: true, maintainAspectRatio: false,
+        scales: { x: { grid: { display: false } }, y: { grid: { color: '#2e4374' } } },
+        plugins: { legend: { position: 'top', labels: { boxWidth: 6, padding: 4 } } }
+      };
+
+      const stackedOptions = { ...commonOptions, scales: { x: { stacked: true, grid:{display:false} }, y: { stacked: true, grid:{color:'#2e4374'} } } };
+
+      chartSites = new Chart(document.getElementById('sitesChart'), { type: 'bar', data: { labels: [], datasets: [] }, options: stackedOptions });
+      chartFac = new Chart(document.getElementById('facChart'), { type: 'bar', data: { labels: [], datasets: [] }, options: commonOptions });
+      chartTeams = new Chart(document.getElementById('teamsChart'), { type: 'bar', data: { labels: [], datasets: [] }, options: stackedOptions });
+      chartPsycho = new Chart(document.getElementById('psychoChart'), { type: 'bar', data: { labels: [], datasets: [] }, options: stackedOptions });
+
+      chartMorb = new Chart(document.getElementById('morbChart'), {
+        type: 'doughnut', data: { labels: [], datasets: [] },
+        options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'right', labels: { boxWidth: 6, padding: 4 } } }, cutout: '65%' }
+      });
+    }
+
+    function updateDashboard() {
+      markerGroup.clearLayers();
+      const list = document.getElementById('townshipList');
+      list.innerHTML = '';
+
+      let totalPop = 0, totalCampPop = 0, totalFac = 0, totalVax = 0, totalOutbreaks = 0, totalPts = 0;
+      const bounds = [], labels = [];
+      const campsArr = [], assemblyArr = [];
+      const baseFacArr = [], floodFacArr = [];
+      const rrtArr = [], mmtArr = [], pstArr = [];
+      const psychoGroupArr = [], psychoIndivArr = [];
+
+      dashboardData.forEach(town => {
+        totalPop += town.affected_pop; 
+        totalCampPop += town.pop_in_camps;
+        totalFac += town.flooded_fac; 
+        totalVax += town.vaccines;
+        totalPts += town.patients; 
+        totalOutbreaks += (town.diarrhoea + town.dysentery + town.snake_bite);
+
+        labels.push(town.township_en);
+        campsArr.push(town.camps); assemblyArr.push(town.assembly_points);
+        baseFacArr.push(town.base_fac); floodFacArr.push(town.flooded_fac);
+        rrtArr.push(town.rrt_teams); mmtArr.push(town.mmt_teams); pstArr.push(town.pst_teams);
+        psychoGroupArr.push(town.psycho_group); psychoIndivArr.push(town.psycho_indiv);
+
+        bounds.push([town.lat, town.lng]);
+        const status = town.affected_pop > 5000 ? 'Critical' : 'Warning';
+        const color = status === 'Critical' ? '#ef4444' : '#f59e0b';
+        
+        const circle = L.circleMarker([town.lat, town.lng], {
+          radius: Math.max(12, 12 + Math.sqrt(town.affected_pop) * 0.06),
+          fillColor: color, color: '#ffffff', weight: 2, fillOpacity: 0.85
+        });
+
+        circle.bindPopup(`
+          <div style="font-size:0.85rem; line-height:1.45;">
+            <div style="display:flex; justify-content:space-between; align-items:center; border-bottom: 1px solid #2e4374; padding-bottom: 4px; margin-bottom: 4px;">
+              <strong style="color:${color}; font-size:1rem;">${town.township_my} (${town.township_en})</strong>
+            </div>
+            <strong>Onset Date:</strong> ${town.flood_date}<br>
+            <strong>Flooded Wards/Villages:</strong> ${town.wards} Wards, ${town.villages} Villages<br>
+            <strong>Affected Pop:</strong> ${town.affected_pop.toLocaleString()}<br>
+            <strong>Camps Pop:</strong> ${town.pop_in_camps.toLocaleString()}<br>
+            <strong>Camps & Assembly Pts:</strong> ${town.camps} / ${town.assembly_points}<br>
+            <strong>Flooded Facilities:</strong> ${town.flooded_fac}<br>
+            <strong>Covid Vaccines:</strong> ${town.vaccines}<br>
+            <strong>Outbreaks:</strong> ${town.diarrhoea} Diarrhoea, ${town.dysentery} Dysentery, ${town.snake_bite} Snake Bite<br>
+            <strong>Patients Treated:</strong> ${town.patients}
+          </div>
+        `);
+        markerGroup.addLayer(circle);
+
+        const card = document.createElement('div');
+        card.className = `feed-card ${status}`;
+        card.innerHTML = `
+          <div class="card-top">
+            <span>${town.township_my} <span style="font-size:0.6rem; font-weight:normal; color:var(--text-muted); margin-left:4px;">(Onset: ${town.flood_date})</span></span>
+            <span class="date-badge">${town.patients} Pts</span>
+          </div>
+          <div class="card-grid">
+            <span>Wards / Villages: <strong>${town.wards} / ${town.villages}</strong></span>
+            <span>Affected: <strong>${town.affected_pop.toLocaleString()}</strong></span>
+            <span>Camp Pop: <strong>${town.pop_in_camps.toLocaleString()}</strong></span>
+            <span>Camps/Assembly: <strong>${town.camps}/${town.assembly_points}</strong></span>
+            <span>Flooded Fac: <strong style="color:var(--danger)">${town.flooded_fac}</strong></span>
+            <span>Vaccines: <strong style="color:var(--success)">${town.vaccines}</strong></span>
+          </div>
+        `;
+        card.onclick = () => { map.flyTo([town.lat, town.lng], 12); circle.openPopup(); };
+        list.appendChild(card);
+      });
+
+      document.getElementById('kpiTwps').innerText = dashboardData.length;
+      document.getElementById('kpiPop').innerText = totalPop.toLocaleString();
+      document.getElementById('kpiCampPop').innerText = totalCampPop.toLocaleString();
+      document.getElementById('kpiVax').innerText = totalVax.toLocaleString();
+      document.getElementById('kpiFac').innerText = totalFac;
+      document.getElementById('kpiClosedFac').innerText = regionClosedFac;
+      document.getElementById('kpiPts').innerText = totalPts.toLocaleString();
+      document.getElementById('kpiOutbreak').innerText = totalOutbreaks;
+      if (bounds.length > 0) map.fitBounds(bounds, { padding: [40, 40] });
+
+      chartSites.data = {
+        labels: labels,
+        datasets: [
+          { label: 'Camps', data: campsArr, backgroundColor: '#f59e0b', borderRadius: 2 },
+          { label: 'Assembly Pts', data: assemblyArr, backgroundColor: '#ec4899', borderRadius: 2 }
+        ]
+      }; chartSites.update();
+
+      chartFac.data = {
+        labels: labels,
+        datasets: [
+          { label: 'Baseline', data: baseFacArr, backgroundColor: '#64748b', borderRadius: 2 },
+          { label: 'Flooded', data: floodFacArr, backgroundColor: '#ef4444', borderRadius: 2 }
+        ]
+      }; chartFac.update();
+
+      chartTeams.data = {
+        labels: labels,
+        datasets: [
+          { label: 'RRT', data: rrtArr, backgroundColor: '#38bdf8', borderRadius: 2 },
+          { label: 'MMT', data: mmtArr, backgroundColor: '#10b981', borderRadius: 2 },
+          { label: 'PST', data: pstArr, backgroundColor: '#a855f7', borderRadius: 2 }
+        ]
+      }; chartTeams.update();
+
+      chartPsycho.data = {
+        labels: labels,
+        datasets: [
+          { label: 'Group Ed.', data: psychoGroupArr, backgroundColor: '#38bdf8', borderRadius: 2 },
+          { label: 'Indiv. Counsel', data: psychoIndivArr, backgroundColor: '#a855f7', borderRadius: 2 }
+        ]
+      }; chartPsycho.update();
+
+      chartMorb.data = {
+        labels: ['Common Cold', 'HTN', 'Skin Inf.', 'Diabetes', 'Injury', 'Other'],
+        datasets: [{
+          data: [morbData.cold, morbData.htn, morbData.skin, morbData.dm, morbData.injury, morbData.other],
+          backgroundColor: ['#38bdf8', '#ef4444', '#f59e0b', '#10b981', '#ec4899', '#64748b'], borderWidth: 0
+        }]
+      }; chartMorb.update();
+    }
+
+    // Automatically Fetch Logo from Server on Startup
+    function loadServerLogo() {
+      fetch('logo.png')
+        .then(response => {
+          if (!response.ok) throw new Error("Logo not found");
+          return response.blob();
+        })
+        .then(blob => {
+          const reader = new FileReader();
+          reader.onload = function(event) {
+            const imgElement = document.getElementById('dynamicLogo');
+            imgElement.src = event.target.result;
+            imgElement.style.display = 'block';
+          };
+          reader.readAsDataURL(blob);
+        })
+        .catch(err => {
+          console.log("Auto logo fetch skipped.", err);
+        });
+    }
+
+    // Automatically Fetch Generic 'data.xlsx' File from Server on Startup
+    function loadServerExcel() {
+      fetch('data.xlsx')
+        .then(response => {
+          if (!response.ok) throw new Error("Could not load data.xlsx file");
+          return response.arrayBuffer();
+        })
+        .then(buffer => {
+          const data = new Uint8Array(buffer);
+          const workbook = XLSX.read(data, { type: 'array' });
+          processWorkbook(workbook);
+        })
+        .catch(err => {
+          console.log("Auto-load skipped or data.xlsx not found.", err);
+          document.getElementById('townshipList').innerHTML = `<div style="padding:10px; color:var(--danger); font-size:0.75rem; text-align:center;">Please name your daily Excel file <strong>data.xlsx</strong> and include it in your project folder.</div>`;
+        });
+    }
+
+    function processWorkbook(workbook) {
+      dashboardData = Object.keys(coordsMap).map(k => ({
+        township_my: k, township_en: coordsMap[k].en, lat: coordsMap[k].lat, lng: coordsMap[k].lng,
+        wards: 0, villages: 0, affected_pop: 0, pop_in_camps: 0, camps: 0, assembly_points: 0,
+        base_fac: 0, flooded_fac: 0, vaccines: 0, patients: 0,
+        diarrhoea: 0, dysentery: 0, snake_bite: 0,
+        psycho_group: 0, psycho_indiv: 0,
+        rrt_teams: 0, mmt_teams: 0, pst_teams: 0
+      }));
+      morbData = { cold: 0, htn: 0, skin: 0, dm: 0, injury: 0, other: 0 };
+      regionClosedFac = 0;
+
+      if (workbook.Sheets['အကျဥ်းချုပ်']) {
+        XLSX.utils.sheet_to_json(workbook.Sheets['အကျဥ်းချုပ်'], { header: 1 }).forEach(row => {
+          if (row && typeof row[1] === 'string' && coordsMap[row[1].trim()]) {
+            const match = dashboardData.find(d => d.township_my === row[1].trim());
+            match.flood_date = formatExcelDate(row[2]);
+            match.wards = parseInt(row[3]) || 0;     // ရပ်ကွက်
+            match.villages = parseInt(row[4]) || 0;  // ကျေးရွာ
+            match.base_fac = parseInt(row[5]) || 0;
+            match.flooded_fac = parseInt(row[6]) || 0;
+            match.affected_pop = parseInt(row[8]) || 0;
+            match.camps = parseInt(row[11]) || 0;
+            match.pop_in_camps = parseInt(row[13]) || 0; 
+            match.rrt_teams = parseInt(row[16]) || 0;
+            match.mmt_teams = parseInt(row[17]) || 0;
+            match.pst_teams = parseInt(row[18]) || 0;
+          }
+        });
+      }
+
+      if (workbook.Sheets['ရေဝင်ဌာန']) {
+        const floodRows = XLSX.utils.sheet_to_json(workbook.Sheets['ရေဝင်ဌာန'], { header: 1 });
+        floodRows.forEach(row => {
+          if (row) {
+            let rowString = row.join(' ');
+            if (rowString.includes('စုစုပေါင်း') || rowString.includes('Total') || rowString.includes('grand')) {
+              for (let i = 0; i < row.length; i++) {
+                let val = parseInt(row[i]);
+                if (!isNaN(val)) {
+                  regionClosedFac = val;
+                }
+              }
+            }
+          }
+        });
+        if (regionClosedFac === 0) {
+          floodRows.forEach(row => {
+            if (row) {
+              let val = parseInt(row[7]);
+              if (!isNaN(val) && val > 0) regionClosedFac = val;
+            }
+          });
+        }
+      }
+
+      if (workbook.Sheets['RRT']) {
+        const assemblySets = {};
+        XLSX.utils.sheet_to_json(workbook.Sheets['RRT'], { header: 1 }).forEach(row => {
+          if (row && typeof row[1] === 'string' && coordsMap[row[1].trim()]) {
+            const twn = row[1].trim();
+            const site = String(row[2] || '');
+            if (site.includes('စုရပ်')) {
+              if (!assemblySets[twn]) assemblySets[twn] = new Set();
+              assemblySets[twn].add(site);
+            }
+          }
+        });
+        Object.keys(assemblySets).forEach(twn => {
+          const match = dashboardData.find(d => d.township_my === twn);
+          if (match) match.assembly_points = assemblySets[twn].size;
+        });
+      }
+
+      if (workbook.Sheets['vaccine']) {
+        XLSX.utils.sheet_to_json(workbook.Sheets['vaccine'], { header: 1 }).forEach(row => {
+          if (row && typeof row[1] === 'string') {
+            const cleanTwn = row[1].replace('မြို့နယ်', '').trim();
+            if (coordsMap[cleanTwn]) {
+              const match = dashboardData.find(d => d.township_my === cleanTwn);
+              match.vaccines += parseInt(row[13]) || 0;
+            }
+          }
+        });
+      }
+
+      if (workbook.Sheets['လူနာစာရင်း']) {
+        XLSX.utils.sheet_to_json(workbook.Sheets['လူနာစာရင်း'], { header: 1 }).forEach(row => {
+          if (row && typeof row[2] === 'string' && coordsMap[row[2].trim()]) {
+            const match = dashboardData.find(d => d.township_my === row[2].trim());
+            match.patients = parseInt(row[28]) || 0;
+            match.diarrhoea = parseInt(row[14]) || 0;
+            match.dysentery = parseInt(row[15]) || 0;
+            match.snake_bite = parseInt(row[23]) || 0;
+            morbData.cold += parseInt(row[17]) || 0;
+            morbData.skin += parseInt(row[21]) || 0;
+            morbData.htn += parseInt(row[24]) || 0;
+            morbData.dm += parseInt(row[25]) || 0;
+            morbData.injury += parseInt(row[26]) || 0;
+            morbData.other += parseInt(row[27]) || 0;
+          }
+        });
+      }
+
+      if (workbook.Sheets['psychosocial']) {
+        XLSX.utils.sheet_to_json(workbook.Sheets['psychosocial'], { header: 1 }).forEach(row => {
+          if (row && typeof row[1] === 'string' && coordsMap[row[1].trim()]) {
+            const match = dashboardData.find(d => d.township_my === row[1].trim());
+            match.psycho_group += parseInt(row[4]) || 0;
+            match.psycho_indiv += parseInt(row[5]) || 0;
+          }
+        });
+      }
+
+      dashboardData = dashboardData.filter(d => d.affected_pop > 0 || d.patients > 0);
+      updateDashboard();
+    }
+
+    initCharts();
+    loadServerLogo();
+    loadServerExcel();
+    window.addEventListener('resize', () => map.invalidateSize());
+  </script>
+</body>
+</html>
